@@ -10,19 +10,38 @@
 
 ### 1. Spesifikasi Modul (Packages)
 
-Karena kartu grafis RTX 5060 Ti menggunakan arsitektur generasi terbaru yang melampaui kompiler CUDA bawaan Linux, paket akselerasi standar (`PKG_GPU`) digantikan dengan modul *supercomputing* **KOKKOS**.
-Modul yang diaktifkan untuk riset *drug design* dan material:
+Paket akselerasi standar (`PKG_GPU`) digantikan dengan modul *supercomputing* **KOKKOS** untuk melewati limitasi *compiler* pada arsitektur GPU generasi terbaru.
+Modul riset yang diaktifkan:
 
 * `MOLECULE` & `RIGID` (Dinamika molekuler dasar)
 * `KSPACE` (Interaksi elektrostatis jarak jauh / Ewald)
 * `EXTRA-MOLECULE` (Kompatibilitas *force field* GROMACS)
-* `KOKKOS` (Manajemen memori dinamis & JIT Compiler untuk CUDA)
+* `KOKKOS` (Manajemen memori dinamis & JIT Compiler untuk arsitektur CUDA)
 
 ---
 
-### 2. Tahap Pembersihan (Sanitasi Sistem)
+### 2. Pengunduhan Sumber Kode (Git Clone)
 
-Memastikan tidak ada sisa instalasi lama (Ghost Executable) yang menyebabkan konflik sistem.
+Mengunduh kode sumber resmi langsung dari repositori GitHub LAMMPS dan mengunci versi (*checkout*) ke rilis stabil yang tervalidasi (Update 4 - 22 Juli 2025).
+
+```bash
+# Pindah ke direktori utama pengguna
+cd ~
+
+# Mengunduh repositori LAMMPS
+git clone https://github.com/lammps/lammps.git
+
+# Masuk ke folder LAMMPS dan kunci ke versi spesifik
+cd lammps
+git checkout stable_22Jul2025_update4
+
+```
+
+---
+
+### 3. Tahap Pembersihan (Sanitasi Sistem)
+
+Memastikan tidak ada sisa instalasi lama di sistem operasi yang berpotensi memicu masalah "Aplikasi Kembar" (Ghost Executable), lalu menyiapkan ruang kompilasi baru.
 
 ```bash
 # Menghapus instalasi lama yang gagal
@@ -39,9 +58,9 @@ cd build
 
 ---
 
-### 3. Tahap Konfigurasi (CMake)
+### 4. Tahap Konfigurasi (CMake)
 
-Tahap ini memerintahkan LAMMPS untuk mengikatkan diri ke ekosistem NVIDIA menggunakan KOKKOS dengan instruksi dasar *Ampere 8.6*, yang nantinya akan diterjemahkan secara *real-time* ke arsitektur seri-50.
+Membangun instruksi KOKKOS berbasis arsitektur *Ampere 8.6*, yang bertindak sebagai fondasi "Mesin Penerjemah Universal" (JIT/PTX) bagi *Driver* NVIDIA seri-50.
 
 ```bash
 cmake ../cmake \
@@ -57,55 +76,61 @@ cmake ../cmake \
 
 ```
 
-*Verifikasi Kesuksesan CMake: Akan muncul pesan `-- Kokkos Devices: CUDA;CUDA_LAMBDA;SERIAL` dan `-- Kokkos Architecture: AMPERE86`.*
+*Verifikasi Kesuksesan CMake: Pastikan muncul teks `-- Kokkos Devices: CUDA;CUDA_LAMBDA;SERIAL` di akhir log terminal.*
 
 ---
 
-### 4. Tahap Kompilasi dan Instalasi Utama
+### 5. Tahap Kompilasi dan Instalasi Utama
 
-Mengerahkan seluruh inti ( *cores* ) prosesor Ryzen untuk mempercepat perakitan, lalu mengunci aplikasi ke jalur utama (`/usr/local/bin`) agar terdeteksi secara universal.
+Menggunakan seluruh inti ( *cores* ) prosesor PC untuk mempercepat perakitan, kemudian menyuntikkannya secara permanen ke direktori sistem utama Linux.
 
 ```bash
-# Kompilasi dengan seluruh thread CPU
+# Merakit menggunakan seluruh thread CPU yang tersedia
 make -j$(nproc)
 
-# Instalasi ke direktori utama Linux (butuh password root)
+# Instalasi ke sistem utama (Akan meminta password Ubuntu)
 sudo cmake --install . --prefix /usr/local
 
-# Memastikan jalur aplikasi sudah benar
+# Validasi jalur aplikasi
 which lmp
-# Output harus menunjuk ke: /usr/local/bin/lmp
+# Output sistem wajib menunjukkan: /usr/local/bin/lmp
 
 ```
 
 ---
 
-### 5. Standar Operasional Menjalankan Simulasi
+### 6. Standar Operasional Eksekusi Simulasi
 
-Karena LAMMPS kini ditenagai oleh KOKKOS, format perintah pemanggilan (*running*) sedikit berbeda dari versi konvensional.
+Pemanggilan LAMMPS-KOKKOS membutuhkan deklarasi pengalokasian GPU dan optimasi parameter memori.
 
-**Perintah Menjalankan (Single GPU):**
+**Eksekusi Standar (Langsung di Terminal):**
 
 ```bash
-# Jika dijalankan langsung di terminal
 lmp -k on g 1 -sf kk -pk kokkos newton on neigh half -in nama_file_input.in
-
-# Jika ditinggal berjalan di latar belakang tanpa takut SSH terputus
-nohup lmp -k on g 1 -sf kk -pk kokkos newton on neigh half -in nama_file_input.in > log_pantau.txt 2>&1 &
 
 ```
 
-**Penjelasan Parameter:**
+**Eksekusi Jarak Jauh / SSH (Anti-Putus):**
+Menggunakan `nohup` agar simulasi tetap hidup meski koneksi SSH terputus, dan melempar *output* layar ke dalam sebuah *file* log.
 
-* `-k on g 1` : Mengaktifkan mesin KOKKOS dan mengalokasikan 1 GPU penuh.
-* `-sf kk` : Menyuntikkan gaya KOKKOS (Kokkos *suffix*) ke seluruh interaksi atom.
-* `-pk kokkos newton on neigh half` : Optimasi memori khas KOKKOS agar VRAM GPU bekerja maksimal.
+```bash
+nohup lmp -k on g 1 -sf kk -pk kokkos newton on neigh half -in nama_file_input.in > pantau_simulasi.log 2>&1 &
+
+# Cara melihat proses yang sedang berjalan:
+tail -f pantau_simulasi.log
+
+```
+
+**Penjelasan Parameter KOKKOS:**
+
+* `-k on g 1` : Mengaktifkan KOKKOS dan memerintahkannya mengambil alih 1 unit GPU.
+* `-sf kk` : Mengganti semua perhitungan gaya standar dengan mesin KOKKOS.
+* `-pk kokkos newton on neigh half` : Mode pembagian matriks memori efisien khas KOKKOS.
 
 ---
 
-### 6. Log Verifikasi Performa
+### 7. Log Verifikasi Performa
 
-Simulasi *benchmark* 32.000 atom berhasil diselesaikan dalam hitungan detik. Indikator bahwa perhitungan 100% dialihkan ke dalam *CUDA Cores* GPU RTX 5060 Ti dapat dilihat pada metrik berikut:
+Simulasi *benchmark* 32.000 atom berhasil ditarik penuh oleh CUDA Cores, ditandai dengan kemunculan log: `pair build: half/bin/newton/kk/device`. Kapasitas pemrosesan menembus **40.656 Juta Atom-Step per detik**.
 
-* `pair build: half/bin/newton/kk/device`
-* `Total wall time: 0:00:10` (dengan performa 40.656 Juta Atom-Step per detik)
+---
